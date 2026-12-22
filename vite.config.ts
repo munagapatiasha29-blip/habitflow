@@ -7,8 +7,10 @@ import { habitflowSetupPlugin } from './dev/setupApi'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss(), habitflowSetupPlugin()],
-  server: { port: 5173 },
-  // supabase-js + React add up to ~530 kB before gzip (~155 kB gzipped), which is fine.
+server: {
+  port: 5173,
+  allowedHosts: ['habitflow', 'localhost'],
+},  // supabase-js + React add up to ~530 kB before gzip (~155 kB gzipped), which is fine.
   build: { chunkSizeWarningLimit: 650 },
   test: {
     environment: 'jsdom',
