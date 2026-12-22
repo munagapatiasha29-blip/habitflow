@@ -22,7 +22,7 @@ export default function App() {
         <AuthProvider>
           <Routes>
             <Route element={<PublicOnlyRoute />}>
-              <Route path="/welcome" element={<WelcomeScreen />} />
+              <Route path="/welcome to Habitflow" element={<WelcomeScreen />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignupPage />} />
             </Route>
