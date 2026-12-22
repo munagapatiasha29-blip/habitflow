@@ -1,0 +1,91 @@
+
+name: CI-CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  DOCKERHUB_USERNAME: DOCKERHUB_USERNAME
+  IMAGE_NAME: myapp
+  APP_PORT: "80"
+
+jobs:
+  build-test-push:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Download repository code
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # 2. Build Docker image with the GitHub run number
+      - name: Build Docker image
+        run: |
+          docker build -t $DOCKERHUB_USERNAME/$IMAGE_NAME:${{ github.run_number }} .
+
+      # 3. Start the container for testing
+      - name: Start test container
+        run: |
+          docker run -d \
+            --name myapp-test \
+            -p 8080:$APP_PORT \
+            $DOCKERHUB_USERNAME/$IMAGE_NAME:${{ github.run_number }}
+
+      # 4. Test the home page for up to 30 seconds
+      - name: Test application
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/ > /dev/null; then
+              echo "Application test passed"
+              docker rm -f myapp-test
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "Application test failed"
+          docker logs myapp-test
+          exit 1
+
+      # 5. Login to Docker Hub and push the image
+      - name: Login and push image
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$DOCKERHUB_TOKEN" | docker login \
+            -u "$DOCKERHUB_USERNAME" \
+            --password-stdin
+
+          docker push $DOCKERHUB_USERNAME/$IMAGE_NAME:${{ github.run_number }}
+
+  deploy:
+    needs: build-test-push
+    runs-on: ubuntu-latest
+
+    steps:
+      # 6. Prepare SSH connection
+      - name: Configure SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H EC2_PUBLIC_IP >> ~/.ssh/known_hosts
+
+      # 7. Pull image and deploy on EC2
+      - name: Deploy to EC2
+        run: |
+          ssh -i ~/.ssh/id_rsa ubuntu@EC2_PUBLIC_IP \
+            "set -e
+             sudo docker pull $DOCKERHUB_USERNAME/$IMAGE_NAME:${{ github.run_number }}
+             sudo docker rm -f myapp-gha || true
+             sudo docker run -d \
+               --name myapp-gha \
+               --restart unless-stopped \
+               -p 8099:$APP_PORT \
+               $DOCKERHUB_USERNAME/$IMAGE_NAME:${{ github.run_number }}"
